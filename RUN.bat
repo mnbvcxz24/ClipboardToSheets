@@ -20,36 +20,55 @@ if %errorlevel%==0 (
     set "PYW=pythonw"
 )
 
-%PY% -m pip --version >nul 2>nul
+echo.
+echo Checking Python and pip...
+%PY% -m pip --version
 if errorlevel 1 (
+    echo pip is not available. Trying to install pip...
     %PY% -m ensurepip --upgrade
     if errorlevel 1 (
-        echo Could not set up pip.
+        echo.
+        echo ERROR: Could not set up pip.
         pause
         exit /b 1
     )
 )
 
+echo.
 echo Checking and installing requirements...
 %PY% -m pip install --disable-pip-version-check -r requirements.txt
 if errorlevel 1 (
-    echo Package installation failed. Check your internet connection and Python setup.
+    echo.
+    echo ERROR: Package installation failed.
+    echo Check your internet connection and Python setup.
     pause
     exit /b 1
 )
 
 if not exist "credentials.json" (
     echo.
-    echo Missing credentials.json.
-    echo Place your Google service-account JSON key beside RUN.bat and rename it credentials.json.
+    echo ERROR: Missing credentials.json.
+    echo Place your Google service-account JSON key beside RUN.bat
+    echo and name it exactly credentials.json.
     pause
     exit /b 1
 )
 
+echo.
+echo Requirements are ready.
+echo Launching ClipboardToSheets...
 start "" %PYW% "%~dp0clipboard_to_sheets.py"
 if errorlevel 1 (
-    echo Could not launch ClipboardToSheets.
+    echo.
+    echo ERROR: Windows could not launch the app.
+    echo Check that pythonw is installed with your Python installation.
     pause
     exit /b 1
 )
-exit /b 0
+
+echo.
+echo Launch command sent successfully.
+echo The app should now appear. If it does not, the Python app may be
+echo encountering a startup error. Keep this window open for reference.
+echo.
+pause
