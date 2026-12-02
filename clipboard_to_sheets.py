@@ -330,41 +330,47 @@ class ClipboardToSheetsApp:
 
             batch_values = [first_value]
             deadline = time.monotonic() + WRITE_BATCH_WINDOW_SECONDS
+
             while len(batch_values) < MAX_BATCH_SIZE:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
+
                 try:
                     batch_values.append(self.write_queue.get(timeout=remaining))
                 except queue.Empty:
                     break
 
-            updates = []
-            last_cell = ""
-            for value in batch_values:
-                entry = self.next_entry_number
-                row = (entry + 1) // 2
-                col = 1 if entry % 2 == 1 else 2
-                last_cell = f"{'A' if col == 1 else 'B'}{row}"
-                updates.append({"range": last_cell, "values": [[value]]})
-                self.next_entry_number += 1
-
-            # A single Sheets API request can write multiple copied values.
             try:
-                self.sheet.batch_update(updates, value_input_option="RAW")
-                self.events.put(("logged", (len(batch_values), last_cell)))
-            except Exception:
-                # Retry the same fixed cell ranges once; this is safe if the first
-                # request reached Sheets but its response was interrupted.
+                updates = []
+                last_cell = ""
+
+                for value in batch_values:
+                    entry = self.next_entry_number
+                    row = (entry + 1) // 2
+                    col = 1 if entry % 2 == 1 else 2
+                    last_cell = f"{'A' if col == 1 else 'B'}{row}"
+                    updates.append({"range": last_cell, "values": [[value]]})
+                    self.next_entry_number += 1
+
+                # A single Sheets API request can write multiple copied values.
                 try:
-                    time.sleep(0.25)
                     self.sheet.batch_update(updates, value_input_option="RAW")
                     self.events.put(("logged", (len(batch_values), last_cell)))
                 except Exception:
-                    self.events.put(("log_error", None))
-                finally:
-                    for _ in batch_values:
-                        self.write_queue.task_done()
+                    # Retry the same fixed cell ranges once; this is safe if the first
+                    # request reached Sheets but its response was interrupted.
+                    try:
+                        time.sleep(0.25)
+                        self.sheet.batch_update(updates, value_input_option="RAW")
+                        self.events.put(("logged", (len(batch_values), last_cell)))
+                    except Exception:
+                        self.events.put(("log_error", None))
+            finally:
+                # Every item retrieved from the queue must be acknowledged,
+                # regardless of whether the Sheets write or retry succeeds.
+                for _ in batch_values:
+                    self.write_queue.task_done()
 
     def exit_app(self):
         if self.exiting:
